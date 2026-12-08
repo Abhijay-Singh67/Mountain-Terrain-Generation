@@ -16,13 +16,14 @@ float randomFloat(float min, float max) {
     return dist(gen);
 }
 
-int WINDOW_HEIGHT = 1080;
-int WINDOW_WIDTH = 1920;
+int WINDOW_HEIGHT = 720;
+int WINDOW_WIDTH = 1280;
 
 int GRID_SIZE = 256;
 
 float PERLIN_FREQ = 0.05f;
 float PERLIN_INTENSITY = 10.0f;
+int PERLIN_OCTAVES = 5;
 
 // Camera placed 3 units back along +Z, looking toward -Z (default Yaw = -90.0f)
 // Above the corner (or center), pitched down at -35 degrees
@@ -78,7 +79,12 @@ int main() {
     PerlinNoise2D perlin = PerlinNoise2D();
     for(float x=0.0f; x<GRID_SIZE; x++){
         for(float z=0.0f; z<GRID_SIZE; z++){
-            vertices.push_back(glm::vec3(x,perlin.evaluate(x*PERLIN_FREQ,z*PERLIN_FREQ)*PERLIN_INTENSITY,z));
+            float height = 0.0f;
+            for(int octave=0; octave<PERLIN_OCTAVES; octave++){
+                height += (perlin.evaluate(std::pow(2,octave)*PERLIN_FREQ*x,std::pow(2,octave)*PERLIN_FREQ*z))/(std::pow(2,octave));
+            }
+            float scaleFactor = 2*(1-pow(0.5f,PERLIN_OCTAVES));
+            vertices.push_back(glm::vec3(x,(height/scaleFactor)*PERLIN_INTENSITY,z));
             vertices.push_back(glm::vec3(0.0f));
         }
     }
