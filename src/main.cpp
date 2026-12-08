@@ -1,12 +1,30 @@
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 #include <iostream>
+#include "camera.h"
 #include "shader.h"
-
-void framebuffer_size_callback(GLFWwindow* window, int width, int height);
+#include<vector>
 
 int WINDOW_HEIGHT = 600;
 int WINDOW_WIDTH = 800;
+
+int GRID_SIZE = 64;
+
+// Camera placed 3 units back along +Z, looking toward -Z (default Yaw = -90.0f)
+// Above the corner (or center), pitched down at -35 degrees
+Camera camera(glm::vec3(32.0f, 25.0f, 80.0f), glm::vec3(0.0f, 1.0f, 0.0f), -90.0f, -35.0f);
+
+float lastX = WINDOW_WIDTH / 2.0f;
+float lastY = WINDOW_HEIGHT / 2.0f;
+bool firstMouse = true;
+
+float deltaTime = 0.0f;
+float lastFrame = 0.0f;
+
+void framebuffer_size_callback(GLFWwindow* window, int width, int height);
+void mouse_callback(GLFWwindow* window, double xposIn, double yposIn);
+void scroll_callback(GLFWwindow* window, double xoffset, double yoffset);
+void processInput(GLFWwindow* window);
 
 int main() {
     // 1. Initialize GLFW
@@ -24,6 +42,9 @@ int main() {
     }
     glfwMakeContextCurrent(window);
     glfwSetFramebufferSizeCallback(window, framebuffer_size_callback);
+    glfwSetCursorPosCallback(window, mouse_callback);
+    glfwSetScrollCallback(window, scroll_callback);
+    glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED); // Captures & hides cursor for FPS look
 
     // 3. Initialize GLAD
     if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress)) {
@@ -32,19 +53,33 @@ int main() {
     }
 
     // 4 corners centered at (0.0f, 0.0f, 0.0f) with width 1.0 and height 1.0
-    float vertices[] = {
-        // x      y      z
-        0.5f,  0.5f,  0.0f,  // 0: Top Right
-        0.5f, -0.5f,  0.0f,  // 1: Bottom Right
-        -0.5f, -0.5f,  0.0f,  // 2: Bottom Left
-        -0.5f,  0.5f,  0.0f   // 3: Top Left
+    std::vector<glm::vec3> vertices;
+
+    for(float x=0.0f; x<GRID_SIZE; x++){
+        for(float z=0.0f; z<GRID_SIZE; z++){
+            vertices.push_back(glm::vec3(x,0.0f,z));
+        }
+    }
+
+    std::vector<glm::ivec3> indices;
+
+    //helper function to calculate index
+    auto index = [](float x, float z){
+        return (int)(GRID_SIZE*x+z);
     };
 
     // Counter-clockwise (CCW) winding order
-    unsigned int indices[] = {
-        0, 3, 2,  // First triangle (Top-Right -> Top-Left -> Bottom-Left)
-        2, 1, 0   // Second triangle (Bottom-Left -> Bottom-Right -> Top-Right)
-    };
+    for (int x = 0; x < GRID_SIZE - 1; x++) {
+        for (int z = 0; z < GRID_SIZE - 1; z++) {
+            int curr   = index(x, z);
+            int right  = index(x + 1, z);
+            int diag   = index(x + 1, z + 1);
+            int bottom = index(x, z + 1);
+
+            indices.push_back(glm::ivec3(curr, bottom, right));
+            indices.push_back(glm::ivec3(right, bottom, diag));
+        }
+    }
 
     unsigned int vao,vbo,ibo;
     glGenBuffers(1, &vbo);
@@ -54,12 +89,12 @@ int main() {
     glBindVertexArray(vao);
 
     glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, vertices.size()*sizeof(glm::vec3), vertices.data(), GL_STATIC_DRAW);
 
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, GL_STATIC_DRAW);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size()*sizeof(glm::ivec3), indices.data(), GL_STATIC_DRAW);
 
-    glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,3*sizeof(float),(void*)0);
+    glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,sizeof(glm::vec3),(void*)0);
     glEnableVertexAttribArray(0);
 
     glBindVertexArray(0);
@@ -68,17 +103,39 @@ int main() {
     shader.use();
 
     // 4. Main Loop
+    lastFrame = static_cast<float>(glfwGetTime());
+
+    // 4. Main Loop
     while (!glfwWindowShouldClose(window)) {
-        //Render
-        glClearColor(0.1f,0.1f,0.15f,1.0f);
+        float currentFrame = static_cast<float>(glfwGetTime());
+        deltaTime = currentFrame - lastFrame;
+        lastFrame = currentFrame;
+
+        glfwPollEvents();
+        processInput(window);
+
+        shader.use();
+        glm::mat4 projection = glm::perspective(
+            glm::radians(camera.Zoom),
+            (float)WINDOW_WIDTH / (float)WINDOW_HEIGHT,
+            0.1f,
+            100.0f
+        );
+        glm::mat4 view = camera.GetViewMatrix();
+        glm::mat4 model = glm::mat4(1.0f);
+
+        shader.setMat4("projection", projection);
+        shader.setMat4("view", view);
+        shader.setMat4("model", model);
+
+        // Render
+        glClearColor(0.1f, 0.1f, 0.15f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
 
         glBindVertexArray(vao);
-        glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
+        glDrawElements(GL_TRIANGLES, indices.size()*3, GL_UNSIGNED_INT, 0);
 
-        // Swap buffers and poll IO
         glfwSwapBuffers(window);
-        glfwPollEvents();
     }
 
     glDeleteVertexArrays(1, &vao);
@@ -90,4 +147,41 @@ int main() {
 
 void framebuffer_size_callback(GLFWwindow* window, int width, int height) {
     glViewport(0, 0, width, height);
+}
+
+// Called every frame in the render loop for smooth, frame-rate-independent movement
+void processInput(GLFWwindow* window) {
+    if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS)
+        glfwSetWindowShouldClose(window, true);
+
+    if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS)
+        camera.ProcessKeyboard(FORWARD, deltaTime);
+    if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS)
+        camera.ProcessKeyboard(BACKWARD, deltaTime);
+    if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS)
+        camera.ProcessKeyboard(LEFT, deltaTime);
+    if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS)
+        camera.ProcessKeyboard(RIGHT, deltaTime);
+}
+
+void mouse_callback(GLFWwindow* window, double xposIn, double yposIn) {
+    float xpos = static_cast<float>(xposIn);
+    float ypos = static_cast<float>(yposIn);
+
+    if (firstMouse) {
+        lastX = xpos;
+        lastY = ypos;
+        firstMouse = false;
+    }
+
+    float xoffset = xpos - lastX;
+    float yoffset = lastY - ypos; // Reversed: screen y goes top-to-bottom, pitch goes bottom-to-top
+    lastX = xpos;
+    lastY = ypos;
+
+    camera.ProcessMouseMovement(xoffset, yoffset);
+}
+
+void scroll_callback(GLFWwindow* window, double xoffset, double yoffset) {
+    camera.ProcessMouseScroll(static_cast<float>(yoffset));
 }
