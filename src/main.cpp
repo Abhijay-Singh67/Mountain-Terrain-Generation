@@ -3,6 +3,10 @@
 #include <iostream>
 #include "camera.h"
 #include "shader.h"
+#include "perlin.h"
+#include "stb_image_write.h"
+#include <string>
+#include <ctime>
 #include<vector>
 #include <random>
 
@@ -12,10 +16,13 @@ float randomFloat(float min, float max) {
     return dist(gen);
 }
 
-int WINDOW_HEIGHT = 600;
-int WINDOW_WIDTH = 800;
+int WINDOW_HEIGHT = 1080;
+int WINDOW_WIDTH = 1920;
 
-int GRID_SIZE = 64;
+int GRID_SIZE = 256;
+
+float PERLIN_FREQ = 0.05f;
+float PERLIN_INTENSITY = 10.0f;
 
 // Camera placed 3 units back along +Z, looking toward -Z (default Yaw = -90.0f)
 // Above the corner (or center), pitched down at -35 degrees
@@ -32,6 +39,12 @@ void framebuffer_size_callback(GLFWwindow* window, int width, int height);
 void mouse_callback(GLFWwindow* window, double xposIn, double yposIn);
 void scroll_callback(GLFWwindow* window, double xoffset, double yoffset);
 void processInput(GLFWwindow* window);
+void saveScreenshot(GLFWwindow* window);
+
+bool wireframe = false;
+bool zKeyWasPressed = false;
+bool pKeyWasPressed = false;
+bool takeScreenshot = false;
 
 int main() {
     // 1. Initialize GLFW
@@ -62,9 +75,10 @@ int main() {
     // 4 corners centered at (0.0f, 0.0f, 0.0f) with width 1.0 and height 1.0
     std::vector<glm::vec3> vertices;
 
+    PerlinNoise2D perlin = PerlinNoise2D();
     for(float x=0.0f; x<GRID_SIZE; x++){
         for(float z=0.0f; z<GRID_SIZE; z++){
-            vertices.push_back(glm::vec3(x,randomFloat(0.0f,5.0f),z));
+            vertices.push_back(glm::vec3(x,perlin.evaluate(x*PERLIN_FREQ,z*PERLIN_FREQ)*PERLIN_INTENSITY,z));
             vertices.push_back(glm::vec3(0.0f));
         }
     }
@@ -118,7 +132,7 @@ int main() {
 
     glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,2*sizeof(glm::vec3),(void*)0);
     glEnableVertexAttribArray(0);
-    glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,2*sizeof(glm::vec3),(void*)3);
+    glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,2*sizeof(glm::vec3),(void*)sizeof(glm::vec3));
     glEnableVertexAttribArray(1);
 
     glBindVertexArray(0);
@@ -162,6 +176,11 @@ int main() {
         glBindVertexArray(vao);
         glDrawElements(GL_TRIANGLES, indices.size()*3, GL_UNSIGNED_INT, 0);
 
+        if (takeScreenshot) {
+            saveScreenshot(window);
+            takeScreenshot = false;
+        }
+
         glfwSwapBuffers(window);
     }
 
@@ -176,10 +195,6 @@ void framebuffer_size_callback(GLFWwindow* window, int width, int height) {
     glViewport(0, 0, width, height);
 }
 
-// Called every frame in the render loop for smooth, frame-rate-independent movement
-bool wireframe = false;
-bool zKeyWasPressed = false;
-
 void processInput(GLFWwindow* window) {
     bool zKeyIsPressed = (glfwGetKey(window, GLFW_KEY_Z) == GLFW_PRESS);
     if (zKeyIsPressed && !zKeyWasPressed) {
@@ -187,6 +202,10 @@ void processInput(GLFWwindow* window) {
         glPolygonMode(GL_FRONT_AND_BACK, wireframe ? GL_LINE : GL_FILL);
     }
     zKeyWasPressed = zKeyIsPressed;
+
+    bool pKeyIsPressed = (glfwGetKey(window, GLFW_KEY_P) == GLFW_PRESS);
+    if (pKeyIsPressed && !pKeyWasPressed) takeScreenshot = true;
+    pKeyWasPressed = pKeyIsPressed;
 
     if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS)
         glfwSetWindowShouldClose(window, true);
@@ -221,4 +240,24 @@ void mouse_callback(GLFWwindow* window, double xposIn, double yposIn) {
 
 void scroll_callback(GLFWwindow* window, double xoffset, double yoffset) {
     camera.ProcessMouseScroll(static_cast<float>(yoffset));
+}
+
+void saveScreenshot(GLFWwindow* window) {
+    int w, h;
+    glfwGetFramebufferSize(window, &w, &h); // real pixel size, not WINDOW_WIDTH/HEIGHT
+
+    std::vector<unsigned char> pixels(w * h * 3);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);    // avoids row padding skew for odd widths
+    glReadBuffer(GL_BACK);
+    glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+
+    char name[64];
+    std::time_t t = std::time(nullptr);
+    std::strftime(name, sizeof(name), "screenshot_%Y%m%d_%H%M%S.png", std::localtime(&t));
+
+    stbi_flip_vertically_on_write(1);       // OpenGL origin is bottom-left
+    if (stbi_write_png(name, w, h, 3, pixels.data(), w * 3))
+        std::cout << "Saved " << name << std::endl;
+    else
+        std::cout << "Failed to save screenshot" << std::endl;
 }

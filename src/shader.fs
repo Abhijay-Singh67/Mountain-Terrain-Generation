@@ -10,7 +10,8 @@ out vec4 fragColor;
 void main() {
     vec3 lightDir = normalize(vec3(0.4f, 1.0f, 0.3f));
     vec3 viewDir = normalize(viewPos - fragPos);
-    vec3 outColor = vec3(1.0f, 0.5f, 0.2f);
+    float heightFactor = clamp((fragPos.y + 5.0) / 15.0, 0.0, 1.0);
+    vec3 baseColor = mix(vec3(0.25, 0.45, 0.20), vec3(0.85, 0.80, 0.75), heightFactor);
     vec3 norm = normalize(Normal);
 
     float diff = max(dot(norm, lightDir), 0.0f);
@@ -20,5 +21,5 @@ void main() {
 
     float lightFactor = mix(0.80f, 1.20f, diff) + 0.10f * spec;
 
-    fragColor = vec4(outColor * lightFactor * intensity, 1.0f);
+    fragColor = vec4(baseColor * lightFactor * intensity, 1.0f);
 }
