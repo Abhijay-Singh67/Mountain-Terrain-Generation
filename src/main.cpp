@@ -16,10 +16,19 @@ float randomFloat(float min, float max) {
     return dist(gen);
 }
 
-int WINDOW_HEIGHT = 720;
-int WINDOW_WIDTH = 1280;
+enum QualityPreset{
+    SD,
+    HD,
+    UHD
+};
+std::vector<std::pair<int,int>> Resolution = {{600,800},{720,1280},{1080,1920}};
 
-int GRID_SIZE = 256;
+QualityPreset preset = QualityPreset::UHD;
+
+int WINDOW_HEIGHT = Resolution[preset].first;
+int WINDOW_WIDTH = Resolution[preset].second;
+
+int GRID_SIZE = 512;
 
 float PERLIN_FREQ = 0.05f;
 float PERLIN_INTENSITY = 10.0f;
@@ -164,7 +173,7 @@ int main() {
             glm::radians(camera.Zoom),
             (float)WINDOW_WIDTH / (float)WINDOW_HEIGHT,
             0.1f,
-            100.0f
+            1000.0f
         );
         glm::mat4 view = camera.GetViewMatrix();
         glm::mat4 model = glm::mat4(1.0f);

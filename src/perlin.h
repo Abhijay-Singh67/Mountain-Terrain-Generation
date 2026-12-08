@@ -5,13 +5,14 @@
 #include <glm/gtc/type_ptr.hpp>
 #include<random>
 #include<algorithm>
+#include<cmath>
 
 class PerlinNoise2D{
     private:
     std::vector<glm::vec2> g = {{1,1},{-1,1},{1,-1},{-1,-1},{1,0},{-1,0},{0,1},{0,-1}};
     std::vector<int> perm;
-    int hash(float i, float j){
-        return perm[perm[((int)i)%256]+((int)j)%256]%8;
+    int hash(int i, int j){
+        return perm[perm[i&255]+j&255];
     }
 
     float fade(float t) {
@@ -32,13 +33,15 @@ class PerlinNoise2D{
         }
 
         float evaluate(float x, float z){
-            float i = std::floorf(x), j = std::floorf(z);
-            float u = x - i, v = z - j;
+            float fx = std::floorf(x), fz = std::floorf(z);
+            float i = (int)fx;
+            float j = (int)fz;
+            float u = x - fx, v = z - fz;
             glm::vec2 uv = glm::vec2(u,v);
-            glm::vec2 g00 = g[hash(i,j)];
-            glm::vec2 g10 = g[hash(i+1,j)];
-            glm::vec2 g01 = g[hash(i,j+1)];
-            glm::vec2 g11 = g[hash(i+1,j+1)];
+            glm::vec2 g00 = g[hash(i,j)&7];
+            glm::vec2 g10 = g[hash(i+1,j)&7];
+            glm::vec2 g01 = g[hash(i,j+1)&7];
+            glm::vec2 g11 = g[hash(i+1,j+1)&7];
 
             float s00 = glm::dot(g00, uv);
             float s10 = glm::dot(g10, uv - glm::vec2(1.0f, 0.0f));
