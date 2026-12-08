@@ -150,7 +150,17 @@ void framebuffer_size_callback(GLFWwindow* window, int width, int height) {
 }
 
 // Called every frame in the render loop for smooth, frame-rate-independent movement
+bool wireframe = false;
+bool zKeyWasPressed = false;
+
 void processInput(GLFWwindow* window) {
+    bool zKeyIsPressed = (glfwGetKey(window, GLFW_KEY_Z) == GLFW_PRESS);
+    if (zKeyIsPressed && !zKeyWasPressed) {
+        wireframe = !wireframe;
+        glPolygonMode(GL_FRONT_AND_BACK, wireframe ? GL_LINE : GL_FILL);
+    }
+    zKeyWasPressed = zKeyIsPressed;
+
     if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS)
         glfwSetWindowShouldClose(window, true);
 
