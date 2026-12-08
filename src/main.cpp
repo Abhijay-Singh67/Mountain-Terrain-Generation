@@ -4,6 +4,13 @@
 #include "camera.h"
 #include "shader.h"
 #include<vector>
+#include <random>
+
+float randomFloat(float min, float max) {
+    static std::mt19937 gen(std::random_device{}());
+    std::uniform_real_distribution<float> dist(min, max);
+    return dist(gen);
+}
 
 int WINDOW_HEIGHT = 600;
 int WINDOW_WIDTH = 800;
@@ -57,7 +64,8 @@ int main() {
 
     for(float x=0.0f; x<GRID_SIZE; x++){
         for(float z=0.0f; z<GRID_SIZE; z++){
-            vertices.push_back(glm::vec3(x,0.0f,z));
+            vertices.push_back(glm::vec3(x,randomFloat(0.0f,5.0f),z));
+            vertices.push_back(glm::vec3(0.0f));
         }
     }
 
@@ -81,6 +89,20 @@ int main() {
         }
     }
 
+    //Generate normals for each vertex
+    for(auto& v:indices){
+        glm::vec3 e1 = vertices[2*v.y] - vertices[2*v.x];
+        glm::vec3 e2 = vertices[2*v.z] - vertices[2*v.x];
+        glm::vec3 normal = glm::normalize(glm::cross(e1,e2));
+        vertices[2*v.x+1] += normal;
+        vertices[2*v.y+1] += normal;
+        vertices[2*v.z+1] += normal;
+    }
+    //Final normalization for accumulated normals
+    for(int i=1; i<vertices.size(); i+=2){
+        vertices[i] = glm::normalize(vertices[i]);
+    }
+
     unsigned int vao,vbo,ibo;
     glGenBuffers(1, &vbo);
     glGenBuffers(1, &ibo);
@@ -94,17 +116,20 @@ int main() {
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size()*sizeof(glm::ivec3), indices.data(), GL_STATIC_DRAW);
 
-    glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,sizeof(glm::vec3),(void*)0);
+    glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,2*sizeof(glm::vec3),(void*)0);
     glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,2*sizeof(glm::vec3),(void*)3);
+    glEnableVertexAttribArray(1);
 
     glBindVertexArray(0);
 
-    Shader shader = Shader("src\\shader.vs", "src\\shader.fs", false);
+    Shader shader = Shader("src\\shader.vs", "src\\shader.fs", true);
     shader.use();
 
     // 4. Main Loop
     lastFrame = static_cast<float>(glfwGetTime());
 
+    glEnable(GL_DEPTH_TEST);
     // 4. Main Loop
     while (!glfwWindowShouldClose(window)) {
         float currentFrame = static_cast<float>(glfwGetTime());
@@ -127,10 +152,12 @@ int main() {
         shader.setMat4("projection", projection);
         shader.setMat4("view", view);
         shader.setMat4("model", model);
+        shader.setVec3("viewPos", camera.Position);
+        shader.setFloat("intensity",1.0f);
 
         // Render
         glClearColor(0.1f, 0.1f, 0.15f, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         glBindVertexArray(vao);
         glDrawElements(GL_TRIANGLES, indices.size()*3, GL_UNSIGNED_INT, 0);
