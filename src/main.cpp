@@ -31,7 +31,7 @@ int WINDOW_WIDTH = Resolution[preset].second;
 
 int GRID_SIZE = 512;
 
-float PERLIN_FREQ = 0.016f;
+float PERLIN_FREQ = 0.008f;
 float PERLIN_INTENSITY = 12.0f;
 float BASE_HEIGHT = 20.0f;
 int PERLIN_OCTAVES = 5;
@@ -58,7 +58,7 @@ bool zKeyWasPressed = false;
 bool pKeyWasPressed = false;
 bool eKeyWasPressed = false;
 bool takeScreenshot = false;
-bool showerroded = true;
+int terrain = 0; //0->Thermal+Hydraulic, 1->Hydraulic Only, 2->Default
 
 int main() {
     // 1. Initialize GLFW
@@ -89,33 +89,40 @@ int main() {
     // 4 corners centered at (0.0f, 0.0f, 0.0f) with width 1.0 and height 1.0
     std::vector<glm::vec3> vertices;
 
-    PerlinNoise2D perlin = PerlinNoise2D();
-    for(float x=0.0f; x<GRID_SIZE; x++){
-        for(float z=0.0f; z<GRID_SIZE; z++){
-            float height = 0.0f;
-            for(int octave=0; octave<PERLIN_OCTAVES; octave++){
-                height += (perlin.evaluate(std::pow(2,octave)*PERLIN_FREQ*x,std::pow(2,octave)*PERLIN_FREQ*z))/(std::pow(2,octave));
-            }
-            float scaleFactor = 2*(1-pow(0.5f,PERLIN_OCTAVES));
-            vertices.push_back(glm::vec3(x,BASE_HEIGHT+(height/scaleFactor)*PERLIN_INTENSITY,z));
-            vertices.push_back(glm::vec3(0.0f));
-        }
-    }
-
-    std::vector<glm::vec3> old_vertices = vertices;
-
-    // //Testing the droplet movement on a Bent Plane
-    // for(float x=0; x<GRID_SIZE; x++){
-    //     for(float z=0; z<GRID_SIZE; z++){
-    //         vertices.push_back(glm::vec3(x,(x <= 100.0f) ? (30.0f - 0.3f * x) : 0.0f,z));
+    // PerlinNoise2D perlin = PerlinNoise2D();
+    // for(float x=0.0f; x<GRID_SIZE; x++){
+    //     for(float z=0.0f; z<GRID_SIZE; z++){
+    //         float height = 0.0f;
+    //         for(int octave=0; octave<PERLIN_OCTAVES; octave++){
+    //             height += (perlin.evaluate(std::pow(2,octave)*PERLIN_FREQ*x,std::pow(2,octave)*PERLIN_FREQ*z))/(std::pow(2,octave));
+    //         }
+    //         float scaleFactor = 2*(1-pow(0.5f,PERLIN_OCTAVES));
+    //         vertices.push_back(glm::vec3(x,BASE_HEIGHT+(height/scaleFactor)*PERLIN_INTENSITY,z));
     //         vertices.push_back(glm::vec3(0.0f));
     //     }
     // }
 
+    //Testing the droplet movement on a Bent Plane
+    for(float x=0; x<GRID_SIZE; x++){
+        for(float z=0; z<GRID_SIZE; z++){
+            vertices.push_back(glm::vec3(x,(x <= 100.0f) ? (30.0f - 0.3f * x) : 0.0f,z));
+            vertices.push_back(glm::vec3(0.0f));
+        }
+    }
+
+    std::vector<glm::vec3> unerroded_vertices = vertices;
+
     //Simulate Droplet Erosion
-    DropletErosion erode = DropletErosion(vertices, GRID_SIZE, 0.05f);
-    erode.simulateDroplets(5000);
+    DropletErosion erode = DropletErosion(vertices, GRID_SIZE);
+    erode.simulateDroplets(10000);
     erode.updateHeights(vertices);
+
+    std::vector<glm::vec3> non_thermal_vertices = vertices;
+
+    //Simulate Thermal Erosion
+    ThermalErosion thermal_erode = ThermalErosion(vertices,GRID_SIZE, 27);
+    thermal_erode.simulate(30);
+    thermal_erode.updateHeights(vertices);
 
     std::vector<glm::ivec3> indices;
 
@@ -156,16 +163,31 @@ int main() {
     //Normals for Non Erroded Vertices
     //Generate normals for each vertex
     for(auto& v:indices){
-        glm::vec3 e1 = old_vertices[2*v.y] - old_vertices[2*v.x];
-        glm::vec3 e2 = old_vertices[2*v.z] - old_vertices[2*v.x];
+        glm::vec3 e1 = unerroded_vertices[2*v.y] - unerroded_vertices[2*v.x];
+        glm::vec3 e2 = unerroded_vertices[2*v.z] - unerroded_vertices[2*v.x];
         glm::vec3 normal = glm::normalize(glm::cross(e1,e2));
-        old_vertices[2*v.x+1] += normal;
-        old_vertices[2*v.y+1] += normal;
-        old_vertices[2*v.z+1] += normal;
+        unerroded_vertices[2*v.x+1] += normal;
+        unerroded_vertices[2*v.y+1] += normal;
+        unerroded_vertices[2*v.z+1] += normal;
     }
     //Final normalization for accumulated normals
-    for(int i=1; i<old_vertices.size(); i+=2){
-        old_vertices[i] = glm::normalize(old_vertices[i]);
+    for(int i=1; i<unerroded_vertices.size(); i+=2){
+        unerroded_vertices[i] = glm::normalize(unerroded_vertices[i]);
+    }
+
+    //Normals for Non Thermal Erroded Vertices
+    //Generate normals for each vertex
+    for(auto& v:indices){
+        glm::vec3 e1 = non_thermal_vertices[2*v.y] - non_thermal_vertices[2*v.x];
+        glm::vec3 e2 = non_thermal_vertices[2*v.z] - non_thermal_vertices[2*v.x];
+        glm::vec3 normal = glm::normalize(glm::cross(e1,e2));
+        non_thermal_vertices[2*v.x+1] += normal;
+        non_thermal_vertices[2*v.y+1] += normal;
+        non_thermal_vertices[2*v.z+1] += normal;
+    }
+    //Final normalization for accumulated normals
+    for(int i=1; i<non_thermal_vertices.size(); i+=2){
+        non_thermal_vertices[i] = glm::normalize(non_thermal_vertices[i]);
     }
 
     //Erroded Mesh
@@ -198,9 +220,30 @@ int main() {
     glBindVertexArray(vao2);
 
     glBindBuffer(GL_ARRAY_BUFFER, vbo2);
-    glBufferData(GL_ARRAY_BUFFER, old_vertices.size()*sizeof(glm::vec3), old_vertices.data(), GL_STATIC_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, unerroded_vertices.size()*sizeof(glm::vec3), unerroded_vertices.data(), GL_STATIC_DRAW);
 
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo2);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size()*sizeof(glm::ivec3), indices.data(), GL_STATIC_DRAW);
+
+    glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,2*sizeof(glm::vec3),(void*)0);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,2*sizeof(glm::vec3),(void*)sizeof(glm::vec3));
+    glEnableVertexAttribArray(1);
+
+    glBindVertexArray(0);
+
+    //Non Thermal Mesh
+    unsigned int vao3,vbo3,ibo3;
+    glGenBuffers(1, &vbo3);
+    glGenBuffers(1, &ibo3);
+    glGenVertexArrays(1, &vao3);
+
+    glBindVertexArray(vao3);
+
+    glBindBuffer(GL_ARRAY_BUFFER, vbo3);
+    glBufferData(GL_ARRAY_BUFFER, non_thermal_vertices.size()*sizeof(glm::vec3), non_thermal_vertices.data(), GL_STATIC_DRAW);
+
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo3);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size()*sizeof(glm::ivec3), indices.data(), GL_STATIC_DRAW);
 
     glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,2*sizeof(glm::vec3),(void*)0);
@@ -219,7 +262,7 @@ int main() {
 
     glEnable(GL_DEPTH_TEST);
 
-    unsigned int meshes[2] = {vao2,vao};
+    unsigned int meshes[] = {vao, vao3, vao2};
     // 4. Main Loop
     while (!glfwWindowShouldClose(window)) {
         float currentFrame = static_cast<float>(glfwGetTime());
@@ -251,7 +294,7 @@ int main() {
         glClearColor(0.1f, 0.1f, 0.15f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-        glBindVertexArray(meshes[showerroded]);
+        glBindVertexArray(meshes[terrain]);
         glDrawElements(GL_TRIANGLES, indices.size()*3, GL_UNSIGNED_INT, 0);
 
         if (takeScreenshot) {
@@ -283,7 +326,8 @@ void processInput(GLFWwindow* window) {
 
     bool eKeyIsPressed = (glfwGetKey(window, GLFW_KEY_E) == GLFW_PRESS);
     if (eKeyIsPressed && !eKeyWasPressed) {
-        showerroded = !showerroded;
+        terrain++;
+        terrain = terrain%3;
     }
     eKeyWasPressed = eKeyIsPressed;
 

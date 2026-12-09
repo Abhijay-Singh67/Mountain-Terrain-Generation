@@ -64,7 +64,7 @@ class DropletErosion{
             for(float t = bound_x_min; t<=bound_x_max; t++){
                 for(float k = bound_z_min; k<=bound_z_max; k++){
                     float d = std::sqrtf(std::pow(t-x,2)+std::pow(k-z,2));
-                    if(d<=3.0f){
+                    if(d<=BRUSH_RADIUS){
                         float weight = std::max(0.0f,BRUSH_RADIUS - d);
                         weights.push_back({glm::vec3(t,0.0f,k),weight});
                         WEIGHT_SUM += weight;
@@ -88,7 +88,7 @@ class DropletErosion{
         std::vector<float> heights;
         std::vector<float> heights_initial;
         int GRID_SIZE;
-        float INERTIA;
+        float INERTIA = 0.05f;
         int DROP_AGE = 64;
         float SPEED = 1.0f;
         float WATER = 1.0f;
@@ -102,12 +102,11 @@ class DropletErosion{
         float EVAPORATION_PER_STEP = 0.02f;
         float SPEED_EPSILON = 1e-4f;
         float WATER_MIN = 0.01f;
-        DropletErosion(std::vector<glm::vec3>& vertices, int GRID_SIZE, float inertia){
+        DropletErosion(std::vector<glm::vec3>& vertices, int GRID_SIZE){
             for(int i=0; i<vertices.size(); i+=2){
                 heights.push_back(vertices[i].y);
-                this->GRID_SIZE = GRID_SIZE;
-                this->INERTIA = inertia;
             }
+            this->GRID_SIZE = GRID_SIZE;
             heights_initial = heights;
         }
 
@@ -182,6 +181,95 @@ class DropletErosion{
             for(int i=0; i<N; i++){
                 simulate();
             }
+        }
+
+        void updateHeights(std::vector<glm::vec3>& vertices){
+            for(int i=0; i<vertices.size(); i+=2){
+                vertices[i].y = heights[i/2];
+            }
+        }
+
+        void resetHeights(std::vector<glm::vec3>& vertices){
+            for(int i=0; i<vertices.size(); i+=2){
+                vertices[i].y = heights_initial[i/2];
+            }
+            heights = heights_initial;
+        }
+};
+
+class ThermalErosion{
+    private:
+        float talusFromDegrees(float angleDegrees) {
+            float PI = 3.14159265358979323846f;
+            return std::tan(angleDegrees * (PI / 180.0f));
+        }
+    public:
+        std::vector<float> heights;
+        std::vector<float> heights_initial;
+        float TALUS_THRESHOLD;
+        float TALUS_ANGLE;
+        int GRID_SIZE;
+        float Ct = 0.1f;
+        ThermalErosion(std::vector<glm::vec3>& vertices,int GRID_SIZE, float talus_angle){
+            TALUS_ANGLE = talus_angle;
+            TALUS_THRESHOLD = talusFromDegrees(talus_angle);
+            this->GRID_SIZE = GRID_SIZE;
+            for(int i=0; i<vertices.size(); i+=2){
+                heights.push_back(vertices[i].y);
+            }
+            heights_initial = heights;
+        }
+
+        void simulate(int iterations){
+            std::cout << "Sum of Heights Before: " << std::accumulate(heights.begin(), heights.end(), 0.0) << std::endl;
+            std::vector<float> heights_copy = heights;
+            int dx[] = {-1,0,1};
+            int dz[] = {-1,0,1};
+            for(int iter=0; iter<iterations; iter++){
+                heights_copy = heights;
+                for(int x=0; x<GRID_SIZE; x++){
+                    for(int z=0; z<GRID_SIZE; z++){
+                        //Calculate the e-values for the neighbours
+                        float e_values[9] = {0.0f};
+                        float e_max = 0.0f;
+                        float e_sum = 0.0f;
+                        for(int i=0; i<3; i++){
+                            for(int j=0; j<3; j++){
+                                int x_new = x + dx[i], z_new = z + dz[j];
+                                if(x_new == x && z_new == z){
+                                    continue;
+                                }
+                                if(x_new>=GRID_SIZE || x_new<0 || z_new >=GRID_SIZE || z_new <0){
+                                    continue;
+                                }
+                                float delta_H = heights[GRID_SIZE*x+z] - heights[GRID_SIZE*x_new + z_new];
+                                float d_k = ((dx[i]!=0 && dz[j]!=0)?1.4142f:1.0f);
+                                float e_k = std::max(0.0f,delta_H - TALUS_THRESHOLD*d_k);
+                                e_values[3*i+j] = e_k;
+                                e_max = std::max(e_max,e_k);
+                                e_sum += e_k;
+                            }
+                        }
+                        //Skip the cell if Esum is 0
+                        if(e_sum==0) continue;
+                        //Now use the e-values to accumulate height deltas in the copy
+                        float delta_M = Ct*e_max;
+                        delta_M = std::min(delta_M,heights[GRID_SIZE*x+z]);
+                        heights_copy[GRID_SIZE*x+z] -= delta_M;
+                        for(int i=0; i<3; i++){
+                            for(int j=0; j<3; j++){
+                                int x_new = x + dx[i], z_new = z + dz[j];
+                                if(x_new == x && z_new == z) continue;
+                                if(x_new < 0 || x_new >= GRID_SIZE || z_new < 0 || z_new >= GRID_SIZE) continue;
+                                heights_copy[GRID_SIZE*x_new + z_new] += delta_M*(e_values[3*i+j]/e_sum);
+                            }
+                        }
+                    }
+                }
+                //Now update the original heights map
+                heights = heights_copy;
+            }
+            std::cout << "Sum of Heights After: " << std::accumulate(heights.begin(), heights.end(), 0.0) << std::endl;
         }
 
         void updateHeights(std::vector<glm::vec3>& vertices){
