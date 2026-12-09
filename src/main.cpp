@@ -29,16 +29,16 @@ QualityPreset preset = QualityPreset::UHD;
 int WINDOW_HEIGHT = Resolution[preset].first;
 int WINDOW_WIDTH = Resolution[preset].second;
 
-int GRID_SIZE = 512;
+int GRID_SIZE = 256;
 
-float PERLIN_FREQ = 0.008f;
-float PERLIN_INTENSITY = 12.0f;
-float BASE_HEIGHT = 20.0f;
+float PERLIN_FREQ = 0.014f;     
+float PERLIN_INTENSITY = 34.0f; 
+float BASE_HEIGHT = 12.0f;      
 int PERLIN_OCTAVES = 5;
 
 // Camera placed 3 units back along +Z, looking toward -Z (default Yaw = -90.0f)
 // Above the corner (or center), pitched down at -35 degrees
-Camera camera(glm::vec3(32.0f, 50.0f, 80.0f), glm::vec3(0.0f, 1.0f, 0.0f), -90.0f, -35.0f);
+Camera camera(glm::vec3(20.0f, 68.0f, 235.0f), glm::vec3(0.0f, 1.0f, 0.0f), -52.0f, -16.0f);
 
 float lastX = WINDOW_WIDTH / 2.0f;
 float lastY = WINDOW_HEIGHT / 2.0f;
@@ -89,6 +89,38 @@ int main() {
     // 4 corners centered at (0.0f, 0.0f, 0.0f) with width 1.0 and height 1.0
     std::vector<glm::vec3> vertices;
 
+    PerlinNoise2D perlin = PerlinNoise2D();
+    float scaleFactor = 2.0f * (1.0f - std::pow(0.5f, PERLIN_OCTAVES));
+    float center = GRID_SIZE * 0.5f;
+
+    for (int x = 0; x < GRID_SIZE; x++) {
+        for (int z = 0; z < GRID_SIZE; z++) {
+            float raw = 0.0f;
+            for (int octave = 0; octave < PERLIN_OCTAVES; octave++) {
+                float freq = std::pow(2.0f, octave) * PERLIN_FREQ;
+                float amp  = 1.0f / std::pow(2.0f, octave);
+                float n = perlin.evaluate(freq * x, freq * z);
+                // Ridge-fold octave 0 slightly for sharper mountain crests
+                if (octave == 0) n = 1.0f - 2.0f * std::abs(n);
+                raw += n * amp;
+            }
+            float hNorm = raw / scaleFactor; // roughly in [-1, 1]
+
+            // Radial envelope: 1.0 at center (huge main peak), tapering to ~0.35 (smaller foothills)
+            float dx = (x - center) / center;
+            float dz = (z - center) / center;
+            float distSq = dx * dx + dz * dz;
+            float rangeMask = 0.35f + 0.65f * std::exp(-2.2f * distSq);
+
+            // Raise positive peaks slightly (pow) to carve broader valleys between mountains
+            float shaped = (hNorm > 0.0f) ? std::pow(hNorm, 1.25f) : (0.5f * hNorm);
+            float finalY = BASE_HEIGHT + std::max(0.0f, (shaped + 0.35f) * rangeMask) * PERLIN_INTENSITY;
+
+            vertices.push_back(glm::vec3((float)x, finalY, (float)z));
+            vertices.push_back(glm::vec3(0.0f));
+        }
+    }
+
     // PerlinNoise2D perlin = PerlinNoise2D();
     // for(float x=0.0f; x<GRID_SIZE; x++){
     //     for(float z=0.0f; z<GRID_SIZE; z++){
@@ -102,26 +134,26 @@ int main() {
     //     }
     // }
 
-    //Testing the droplet movement on a Bent Plane
-    for(float x=0; x<GRID_SIZE; x++){
-        for(float z=0; z<GRID_SIZE; z++){
-            vertices.push_back(glm::vec3(x,(x <= 100.0f) ? (30.0f - 0.3f * x) : 0.0f,z));
-            vertices.push_back(glm::vec3(0.0f));
-        }
-    }
+    // //Testing the droplet movement on a Bent Plane
+    // for(float x=0; x<GRID_SIZE; x++){
+    //     for(float z=0; z<GRID_SIZE; z++){
+    //         vertices.push_back(glm::vec3(x,(x <= 100.0f) ? (30.0f - 0.3f * x) : 0.0f,z));
+    //         vertices.push_back(glm::vec3(0.0f));
+    //     }
+    // }
 
     std::vector<glm::vec3> unerroded_vertices = vertices;
 
     //Simulate Droplet Erosion
     DropletErosion erode = DropletErosion(vertices, GRID_SIZE);
-    erode.simulateDroplets(10000);
+    erode.simulateDroplets(60000);
     erode.updateHeights(vertices);
 
     std::vector<glm::vec3> non_thermal_vertices = vertices;
 
     //Simulate Thermal Erosion
-    ThermalErosion thermal_erode = ThermalErosion(vertices,GRID_SIZE, 27);
-    thermal_erode.simulate(30);
+    ThermalErosion thermal_erode = ThermalErosion(vertices,GRID_SIZE, 32);
+    thermal_erode.simulate(35);
     thermal_erode.updateHeights(vertices);
 
     std::vector<glm::ivec3> indices;
@@ -287,8 +319,8 @@ int main() {
         shader.setMat4("model", model);
         shader.setVec3("viewPos", camera.Position);
         shader.setFloat("intensity",1.0f);
-        shader.setFloat("minHeight", BASE_HEIGHT - PERLIN_INTENSITY);
-        shader.setFloat("maxHeight", BASE_HEIGHT + PERLIN_INTENSITY);
+        shader.setFloat("minHeight", BASE_HEIGHT);
+        shader.setFloat("maxHeight", BASE_HEIGHT + 1.25f * PERLIN_INTENSITY);
 
         // Render
         glClearColor(0.1f, 0.1f, 0.15f, 1.0f);

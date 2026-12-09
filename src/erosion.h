@@ -10,6 +10,11 @@
 class DropletErosion{
     private:
 
+        bool isInteriorPosition(float x, float z, float margin = 2.0f) {
+            return x > margin && x < (GRID_SIZE - 1.0f - margin) &&
+                z > margin && z < (GRID_SIZE - 1.0f - margin);
+        }
+
         bool validSamplingPosition(float x, float z){
             if(x<0 || x>=GRID_SIZE-1) return false;
             if(z<0 || z>=GRID_SIZE-1) return false;
@@ -88,15 +93,15 @@ class DropletErosion{
         std::vector<float> heights;
         std::vector<float> heights_initial;
         int GRID_SIZE;
-        float INERTIA = 0.05f;
-        int DROP_AGE = 64;
+        float INERTIA = 0.08f;
+        int DROP_AGE = 96;
         float SPEED = 1.0f;
         float WATER = 1.0f;
         float SEDIMENT = 0.0f;
-        float Kc = 4.0f;
+        float Kc = 5.0f;
         float minSlope = 0.01f;
         float Kd = 0.2f;
-        float Ke = 0.2f;
+        float Ke = 0.25f;
         float BRUSH_RADIUS = 3.0f;
         float g = 1.0f;
         float EVAPORATION_PER_STEP = 0.02f;
@@ -169,10 +174,9 @@ class DropletErosion{
                     std::cout<<"The sampling position for the droplet is out of bounds!!"<<std::endl;
                     break;
                 }
-            }
-            
-            if(validSamplingPosition(pos.x,pos.z) && sediment>0){
-                addSediment(pos.x,pos.z,sediment);
+            }            
+            if (isInteriorPosition(pos.x, pos.z) && sediment > 0.0f) {
+                addSediment(pos.x, pos.z, sediment);
             }
             
         }
@@ -209,7 +213,7 @@ class ThermalErosion{
         float TALUS_THRESHOLD;
         float TALUS_ANGLE;
         int GRID_SIZE;
-        float Ct = 0.1f;
+        float Ct = 0.35f;
         ThermalErosion(std::vector<glm::vec3>& vertices,int GRID_SIZE, float talus_angle){
             TALUS_ANGLE = talus_angle;
             TALUS_THRESHOLD = talusFromDegrees(talus_angle);
