@@ -24,7 +24,7 @@ enum QualityPreset{
 };
 std::vector<std::pair<int,int>> Resolution = {{600,800},{720,1280},{1080,1920}};
 
-QualityPreset preset = QualityPreset::HD;
+QualityPreset preset = QualityPreset::UHD;
 
 int WINDOW_HEIGHT = Resolution[preset].first;
 int WINDOW_WIDTH = Resolution[preset].second;
@@ -32,12 +32,13 @@ int WINDOW_WIDTH = Resolution[preset].second;
 int GRID_SIZE = 512;
 
 float PERLIN_FREQ = 0.016f;
-float PERLIN_INTENSITY = 40.0f;
-int PERLIN_OCTAVES = 4;
+float PERLIN_INTENSITY = 12.0f;
+float BASE_HEIGHT = 20.0f;
+int PERLIN_OCTAVES = 5;
 
 // Camera placed 3 units back along +Z, looking toward -Z (default Yaw = -90.0f)
 // Above the corner (or center), pitched down at -35 degrees
-Camera camera(glm::vec3(32.0f, 25.0f, 80.0f), glm::vec3(0.0f, 1.0f, 0.0f), -90.0f, -35.0f);
+Camera camera(glm::vec3(32.0f, 50.0f, 80.0f), glm::vec3(0.0f, 1.0f, 0.0f), -90.0f, -35.0f);
 
 float lastX = WINDOW_WIDTH / 2.0f;
 float lastY = WINDOW_HEIGHT / 2.0f;
@@ -55,7 +56,9 @@ void saveScreenshot(GLFWwindow* window);
 bool wireframe = false;
 bool zKeyWasPressed = false;
 bool pKeyWasPressed = false;
+bool eKeyWasPressed = false;
 bool takeScreenshot = false;
+bool showerroded = true;
 
 int main() {
     // 1. Initialize GLFW
@@ -94,12 +97,14 @@ int main() {
                 height += (perlin.evaluate(std::pow(2,octave)*PERLIN_FREQ*x,std::pow(2,octave)*PERLIN_FREQ*z))/(std::pow(2,octave));
             }
             float scaleFactor = 2*(1-pow(0.5f,PERLIN_OCTAVES));
-            vertices.push_back(glm::vec3(x,(height/scaleFactor)*PERLIN_INTENSITY,z));
+            vertices.push_back(glm::vec3(x,BASE_HEIGHT+(height/scaleFactor)*PERLIN_INTENSITY,z));
             vertices.push_back(glm::vec3(0.0f));
         }
     }
 
-    // //Testing the droplet movement
+    std::vector<glm::vec3> old_vertices = vertices;
+
+    // //Testing the droplet movement on a Bent Plane
     // for(float x=0; x<GRID_SIZE; x++){
     //     for(float z=0; z<GRID_SIZE; z++){
     //         vertices.push_back(glm::vec3(x,(x <= 100.0f) ? (30.0f - 0.3f * x) : 0.0f,z));
@@ -109,7 +114,8 @@ int main() {
 
     //Simulate Droplet Erosion
     DropletErosion erode = DropletErosion(vertices, GRID_SIZE, 0.05f);
-    erode.simulate();
+    erode.simulateDroplets(5000);
+    erode.updateHeights(vertices);
 
     std::vector<glm::ivec3> indices;
 
@@ -131,6 +137,8 @@ int main() {
         }
     }
 
+
+    //Normals for Erroded Vertices
     //Generate normals for each vertex
     for(auto& v:indices){
         glm::vec3 e1 = vertices[2*v.y] - vertices[2*v.x];
@@ -145,6 +153,22 @@ int main() {
         vertices[i] = glm::normalize(vertices[i]);
     }
 
+    //Normals for Non Erroded Vertices
+    //Generate normals for each vertex
+    for(auto& v:indices){
+        glm::vec3 e1 = old_vertices[2*v.y] - old_vertices[2*v.x];
+        glm::vec3 e2 = old_vertices[2*v.z] - old_vertices[2*v.x];
+        glm::vec3 normal = glm::normalize(glm::cross(e1,e2));
+        old_vertices[2*v.x+1] += normal;
+        old_vertices[2*v.y+1] += normal;
+        old_vertices[2*v.z+1] += normal;
+    }
+    //Final normalization for accumulated normals
+    for(int i=1; i<old_vertices.size(); i+=2){
+        old_vertices[i] = glm::normalize(old_vertices[i]);
+    }
+
+    //Erroded Mesh
     unsigned int vao,vbo,ibo;
     glGenBuffers(1, &vbo);
     glGenBuffers(1, &ibo);
@@ -165,6 +189,28 @@ int main() {
 
     glBindVertexArray(0);
 
+    //Unerroded Mesh
+    unsigned int vao2,vbo2,ibo2;
+    glGenBuffers(1, &vbo2);
+    glGenBuffers(1, &ibo2);
+    glGenVertexArrays(1, &vao2);
+
+    glBindVertexArray(vao2);
+
+    glBindBuffer(GL_ARRAY_BUFFER, vbo2);
+    glBufferData(GL_ARRAY_BUFFER, old_vertices.size()*sizeof(glm::vec3), old_vertices.data(), GL_STATIC_DRAW);
+
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo2);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size()*sizeof(glm::ivec3), indices.data(), GL_STATIC_DRAW);
+
+    glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,2*sizeof(glm::vec3),(void*)0);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,2*sizeof(glm::vec3),(void*)sizeof(glm::vec3));
+    glEnableVertexAttribArray(1);
+
+    glBindVertexArray(0);
+
+
     Shader shader = Shader("src\\shader.vs", "src\\shader.fs", true);
     shader.use();
 
@@ -172,6 +218,8 @@ int main() {
     lastFrame = static_cast<float>(glfwGetTime());
 
     glEnable(GL_DEPTH_TEST);
+
+    unsigned int meshes[2] = {vao2,vao};
     // 4. Main Loop
     while (!glfwWindowShouldClose(window)) {
         float currentFrame = static_cast<float>(glfwGetTime());
@@ -196,12 +244,14 @@ int main() {
         shader.setMat4("model", model);
         shader.setVec3("viewPos", camera.Position);
         shader.setFloat("intensity",1.0f);
+        shader.setFloat("minHeight", BASE_HEIGHT - PERLIN_INTENSITY);
+        shader.setFloat("maxHeight", BASE_HEIGHT + PERLIN_INTENSITY);
 
         // Render
         glClearColor(0.1f, 0.1f, 0.15f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-        glBindVertexArray(vao);
+        glBindVertexArray(meshes[showerroded]);
         glDrawElements(GL_TRIANGLES, indices.size()*3, GL_UNSIGNED_INT, 0);
 
         if (takeScreenshot) {
@@ -230,6 +280,12 @@ void processInput(GLFWwindow* window) {
         glPolygonMode(GL_FRONT_AND_BACK, wireframe ? GL_LINE : GL_FILL);
     }
     zKeyWasPressed = zKeyIsPressed;
+
+    bool eKeyIsPressed = (glfwGetKey(window, GLFW_KEY_E) == GLFW_PRESS);
+    if (eKeyIsPressed && !eKeyWasPressed) {
+        showerroded = !showerroded;
+    }
+    eKeyWasPressed = eKeyIsPressed;
 
     bool pKeyIsPressed = (glfwGetKey(window, GLFW_KEY_P) == GLFW_PRESS);
     if (pKeyIsPressed && !pKeyWasPressed) takeScreenshot = true;
