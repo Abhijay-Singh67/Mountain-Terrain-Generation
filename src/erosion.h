@@ -82,6 +82,31 @@ class DropletErosion{
             
             
         }
+
+        void simulate(float x, float z){
+            glm::vec3 pos = glm::vec3(x,0.0f,z);
+            glm::vec3 dir = glm::vec3(0.0f);
+
+            //Make it flow
+            for(int i=0; i<DROP_AGE; i++){
+                if(validSamplingPosition(pos.x,pos.z)){
+                    //Sample the gradient at p
+                    glm::vec3 grad = sampleGradient(pos.x,pos.z);
+                    glm::vec3 c = INERTIA*dir - (1-INERTIA)*grad;
+                    if(glm::length(c)<1e-5){
+                        std::cout<<"Gradient has become too small so stopping the droplet!!"<<std::endl;
+                        break;
+                    }
+                    dir = c/glm::length(c);
+                    float currHeight = sampleHeight(pos.x,pos.z);
+                    std::cout<<"Position: ("<<pos.x<<","<<pos.z<<") , Gradient: ("<<grad.x<<","<<grad.z<<") , Height Change: "<<sampleHeight((pos+dir).x,(pos+dir).z)-currHeight<<std::endl;
+                    pos = pos + dir;
+                }else{
+                    std::cout<<"The sampling position for the droplet is out of bounds!!"<<std::endl;
+                    break;
+                }
+            }
+        }
 };
 
 #endif

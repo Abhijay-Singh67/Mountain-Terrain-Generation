@@ -99,6 +99,14 @@ int main() {
         }
     }
 
+    // //Testing the droplet movement
+    // for(float x=0; x<GRID_SIZE; x++){
+    //     for(float z=0; z<GRID_SIZE; z++){
+    //         vertices.push_back(glm::vec3(x,(x <= 100.0f) ? (30.0f - 0.3f * x) : 0.0f,z));
+    //         vertices.push_back(glm::vec3(0.0f));
+    //     }
+    // }
+
     //Simulate Droplet Erosion
     DropletErosion erode = DropletErosion(vertices, GRID_SIZE, 0.05f);
     erode.simulate();
