@@ -7,6 +7,7 @@
 #include "stb_image_write.h"
 #include <string>
 #include <ctime>
+#include "erosion.h"
 #include<vector>
 #include <random>
 
@@ -23,16 +24,16 @@ enum QualityPreset{
 };
 std::vector<std::pair<int,int>> Resolution = {{600,800},{720,1280},{1080,1920}};
 
-QualityPreset preset = QualityPreset::UHD;
+QualityPreset preset = QualityPreset::HD;
 
 int WINDOW_HEIGHT = Resolution[preset].first;
 int WINDOW_WIDTH = Resolution[preset].second;
 
 int GRID_SIZE = 512;
 
-float PERLIN_FREQ = 0.05f;
-float PERLIN_INTENSITY = 10.0f;
-int PERLIN_OCTAVES = 5;
+float PERLIN_FREQ = 0.016f;
+float PERLIN_INTENSITY = 40.0f;
+int PERLIN_OCTAVES = 4;
 
 // Camera placed 3 units back along +Z, looking toward -Z (default Yaw = -90.0f)
 // Above the corner (or center), pitched down at -35 degrees
@@ -97,6 +98,10 @@ int main() {
             vertices.push_back(glm::vec3(0.0f));
         }
     }
+
+    //Simulate Droplet Erosion
+    DropletErosion erode = DropletErosion(vertices, GRID_SIZE, 0.05f);
+    erode.simulate();
 
     std::vector<glm::ivec3> indices;
 
